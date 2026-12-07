@@ -41,6 +41,18 @@ DEFAULTS = {
         "auto_report": True,
         "comment_prefix": "[AI] ",
     },
+    "ten": {
+        "enabled": False,
+        "server_url": "http://localhost:8080",
+        "graph_name": "va_openai_azure",
+        "channel_name": "",
+        "user_uid": 0,
+        "bot_uid": 0,
+        "timeout": -1,
+        "agora_app_id": "",
+        "agora_app_certificate": "",
+        "token_expire_sec": 3600,
+    },
 }
 
 

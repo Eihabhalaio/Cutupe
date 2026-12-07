@@ -53,7 +53,7 @@ class CutupeApp(ctk.CTk):
 
         self.tabs = ctk.CTkTabview(self)
         self.tabs.grid(row=1, column=0, sticky="nsew", padx=10, pady=(4, 4))
-        for name in ("Dashboard", "Scenes", "YouTube", "Chat", "Alerts", "AI Coach", "Settings"):
+        for name in ("Dashboard", "Scenes", "YouTube", "Chat", "Alerts", "AI Coach", "TEN", "Settings"):
             self.tabs.add(name)
 
         self._build_dashboard(self.tabs.tab("Dashboard"))
@@ -62,6 +62,7 @@ class CutupeApp(ctk.CTk):
         self._build_chat(self.tabs.tab("Chat"))
         self._build_alerts(self.tabs.tab("Alerts"))
         self._build_ai(self.tabs.tab("AI Coach"))
+        self._build_ten(self.tabs.tab("TEN"))
         self._build_settings(self.tabs.tab("Settings"))
 
         self.lbl_status = ctk.CTkLabel(self, text="Starting…", anchor="w", text_color="#9aa0a6")
@@ -264,6 +265,60 @@ class CutupeApp(ctk.CTk):
         self.ai_comments = ctk.CTkTextbox(right, state="disabled", height=120)
         self.ai_comments.grid(row=3, column=0, sticky="nsew", pady=(2, 0))
 
+    def _build_ten(self, root) -> None:
+        root.grid_columnconfigure(1, weight=1)
+        root.grid_rowconfigure(0, weight=1)
+        cfg = self.cfg.get("ten", {})
+
+        form = ctk.CTkFrame(root)
+        form.grid(row=0, column=0, sticky="nw", padx=(0, 10), pady=4)
+
+        fields = [
+            ("server_url", "TEN server URL", str(cfg.get("server_url", "http://localhost:8080")), None),
+            ("graph_name", "Graph name", cfg.get("graph_name", "va_openai_azure"), None),
+            ("channel_name", "RTC channel", cfg.get("channel_name", ""), None),
+            ("user_uid", "User UID", str(cfg.get("user_uid", 0)), None),
+            ("bot_uid", "Bot UID", str(cfg.get("bot_uid", 0)), None),
+            ("timeout", "Timeout (s, -1 = none)", str(cfg.get("timeout", -1)), None),
+            ("agora_app_id", "Agora App ID", cfg.get("agora_app_id", ""), None),
+            ("agora_app_certificate", "Agora App Certificate", cfg.get("agora_app_certificate", ""), "•"),
+            ("token_expire_sec", "Token expiry (s)", str(cfg.get("token_expire_sec", 3600)), None),
+        ]
+        self.ten_entries = {}
+        for i, (key, label, value, show) in enumerate(fields):
+            ctk.CTkLabel(form, text=label).grid(row=i, column=0, sticky="e", padx=8, pady=6)
+            entry = ctk.CTkEntry(form, width=240, show=show)
+            entry.insert(0, value)
+            entry.grid(row=i, column=1, sticky="w", padx=8, pady=6)
+            self.ten_entries[key] = entry
+
+        ctk.CTkButton(form, text="Apply settings", command=self._apply_ten).grid(
+            row=len(fields), column=0, columnspan=2, pady=(10, 4)
+        )
+        btns = ctk.CTkFrame(form, fg_color="transparent")
+        btns.grid(row=len(fields) + 1, column=0, columnspan=2, pady=4)
+        ctk.CTkButton(btns, text="Start agent", width=100, command=lambda: self.send("ten_start")).grid(row=0, column=0, padx=3)
+        ctk.CTkButton(btns, text="Stop", width=80, command=lambda: self.send("ten_stop")).grid(row=0, column=1, padx=3)
+        ctk.CTkButton(btns, text="Ping", width=80, command=lambda: self.send("ten_ping")).grid(row=0, column=2, padx=3)
+        ctk.CTkLabel(
+            form,
+            text="Needs a local TEN Agent server (default :8080).\nPaste your Agora App ID + Certificate for token security.",
+            text_color="#9aa0a6",
+            justify="left",
+        ).grid(row=len(fields) + 2, column=0, columnspan=2, sticky="w", padx=8, pady=(6, 0))
+
+        right = ctk.CTkFrame(root, fg_color="transparent")
+        right.grid(row=0, column=1, sticky="nsew", pady=4)
+        right.grid_columnconfigure(0, weight=1)
+        right.grid_rowconfigure(1, weight=3)
+        right.grid_rowconfigure(3, weight=1)
+        ctk.CTkLabel(right, text="Agent log", anchor="w").grid(row=0, column=0, sticky="ew")
+        self.ten_log = ctk.CTkTextbox(right, state="disabled")
+        self.ten_log.grid(row=1, column=0, sticky="nsew", pady=(2, 8))
+        ctk.CTkLabel(right, text="Last Agora RTC token", anchor="w").grid(row=2, column=0, sticky="ew")
+        self.ten_token = ctk.CTkTextbox(right, state="disabled", height=120)
+        self.ten_token.grid(row=3, column=0, sticky="nsew", pady=(2, 0))
+
     def _build_settings(self, root) -> None:
         root.grid_columnconfigure(1, weight=1)
         obs = self.cfg["obs"]
@@ -374,6 +429,32 @@ class CutupeApp(ctk.CTk):
         save_config(self.cfg)
         self.send("ai_apply_settings", self.cfg["ai"])
         self._log("AI settings applied")
+
+    def _apply_ten(self) -> None:
+        def text(key):
+            return self.ten_entries[key].get().strip()
+
+        def number(key, cast, default):
+            try:
+                return cast(text(key))
+            except ValueError:
+                return default
+
+        self.cfg["ten"] = {
+            "server_url": text("server_url") or "http://localhost:8080",
+            "graph_name": text("graph_name"),
+            "channel_name": text("channel_name"),
+            "user_uid": number("user_uid", int, 0),
+            "bot_uid": number("bot_uid", int, 0),
+            "timeout": number("timeout", int, -1),
+            "agora_app_id": text("agora_app_id"),
+            "agora_app_certificate": text("agora_app_certificate"),
+            "token_expire_sec": number("token_expire_sec", int, 3600),
+            "enabled": True,
+        }
+        save_config(self.cfg)
+        self.send("ten_apply_settings", self.cfg["ten"])
+        self._log("TEN settings applied")
 
     def _connect_obs(self) -> None:
         try:
@@ -535,6 +616,18 @@ class CutupeApp(ctk.CTk):
             data = event["data"]
             tag = "posted" if data.get("posted") else f"failed: {data.get('error', '')}"
             self._ai_write(self.ai_comments, f"[{tag}] {data.get('text', '')}\n")
+        elif kind == "ten_status":
+            if event.get("active"):
+                self._ai_write(self.ten_log, f"[{time.strftime('%H:%M:%S')}] agent active on '{event.get('channel', '')}'\n")
+            else:
+                self._ai_write(self.ten_log, f"[{time.strftime('%H:%M:%S')}] agent stopped\n")
+        elif kind == "ten_token":
+            data = event["data"]
+            self.ten_token.delete("1.0", "end")
+            self.ten_token.configure(state="normal")
+            self.ten_token.insert("1.0", data.get("token", ""))
+            self.ten_token.configure(state="disabled")
+            self._ai_write(self.ten_log, f"[{time.strftime('%H:%M:%S')}] token minted for '{data.get('channel', '')}'\n")
         elif kind == "task":
             if event.get("ok"):
                 self._log(event.get("message", "done"))

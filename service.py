@@ -20,12 +20,14 @@ from ai_coach import AICoach
 from alerts import AlertEngine
 from config import CLIENT_SECRET_PATH, TOKEN_PATH, load_config, save_config
 from obs_client import ObsController, ObsError
+from ten_client import TenAgentClient, TenError, build_rtc_token
 from youtube_client import YouTubeClient, YouTubeError, authorize
 
 OBS_POLL_SEC = 1.0
 SCENE_POLL_SEC = 3.0
 VIDEO_POLL_SEC = 10.0
 CHAT_FALLBACK_MS = 4000
+TEN_PING_SEC = 30.0
 
 
 class Service(threading.Thread):
@@ -45,6 +47,10 @@ class Service(threading.Thread):
         self._last_ai = 0.0
         self.chat_log: list[str] = []
         self._prev_streaming = False
+
+        self.ten: TenAgentClient | None = None
+        self.ten_active: str | None = None
+        self._last_ten_ping = 0.0
 
         self.video_id = self.cfg["youtube"].get("video_id") or None
         self.chat_id: str | None = None
@@ -87,6 +93,12 @@ class Service(threading.Thread):
                     if now - self._last_ai >= interval:
                         self._last_ai = now
                         self._run_ai(live=True)
+                if self.ten_active and now - self._last_ten_ping >= TEN_PING_SEC:
+                    self._last_ten_ping = now
+                    try:
+                        self._ten_client().ping(self.ten_active)
+                    except TenError as exc:
+                        self.log(f"TEN ping failed: {exc}", "error")
             except Exception:
                 self.log(traceback.format_exc(limit=3), "error")
             time.sleep(0.1)
@@ -158,6 +170,14 @@ class Service(threading.Thread):
             self.log("AI assistant stopped")
         elif name == "ai_report":
             self._run_ai(live=False)
+        elif name == "ten_apply_settings":
+            self._cmd_ten_apply(args[0])
+        elif name == "ten_start":
+            self._cmd_ten_start()
+        elif name == "ten_stop":
+            self._cmd_ten_stop()
+        elif name == "ten_ping":
+            self._cmd_ten_ping()
         elif name == "save_config":
             self.cfg = args[0]
             save_config(self.cfg)
@@ -415,3 +435,78 @@ class Service(threading.Thread):
                 time.sleep(0.5)
             except Exception as exc:
                 self.emit({"t": "ai_comment", "data": {"text": comment, "posted": False, "error": str(exc)}})
+
+    # --- TEN Agent (media) + Agora tokens (security) --------------------------
+    def _ten_client(self) -> TenAgentClient:
+        url = self.cfg.get("ten", {}).get("server_url") or "http://localhost:8080"
+        if self.ten is None or self.ten.base_url != url.rstrip("/"):
+            self.ten = TenAgentClient(url)
+        return self.ten
+
+    def _cmd_ten_apply(self, settings: dict) -> None:
+        self.cfg["ten"] = dict(settings or {})
+        save_config(self.cfg)
+        self.ten = None
+        self.emit({"t": "task", "key": "ten_apply_settings", "ok": True, "message": "TEN settings saved"})
+
+    def _cmd_ten_start(self) -> None:
+        cfg = self.cfg.get("ten", {})
+        channel = (cfg.get("channel_name") or "").strip()
+        if not channel:
+            self.log("TEN: set a channel name first.", "error")
+            return
+
+        # Security: mint an Agora RTC token for the channel before joining.
+        try:
+            token = build_rtc_token(
+                cfg.get("agora_app_id", ""),
+                cfg.get("agora_app_certificate", ""),
+                channel,
+                int(cfg.get("user_uid", 0) or 0),
+                int(cfg.get("token_expire_sec", 3600) or 3600),
+            )
+            self.emit({"t": "ten_token", "data": {"channel": channel, "token": token}})
+            self.log(f"Agora RTC token minted for '{channel}'")
+        except TenError as exc:
+            self.log(f"TEN token: {exc}", "error")
+
+        # Media: launch the agent on the channel.
+        try:
+            response = self._ten_client().start(
+                channel,
+                int(cfg.get("user_uid", 0) or 0),
+                cfg.get("graph_name", ""),
+                bot_uid=int(cfg.get("bot_uid", 0) or 0),
+                timeout=int(cfg.get("timeout", -1) or -1),
+            )
+        except TenError as exc:
+            self.log(f"TEN start failed: {exc}", "error")
+            self.emit({"t": "ten_status", "active": False})
+            return
+        self.ten_active = channel
+        self._last_ten_ping = time.time()
+        self.emit({"t": "ten_status", "active": True, "channel": channel})
+        self.log(f"TEN agent started on '{channel}': {response}")
+
+    def _cmd_ten_stop(self) -> None:
+        if not self.ten_active:
+            self.log("TEN: no active agent.", "error")
+            return
+        try:
+            self._ten_client().stop(self.ten_active)
+        except TenError as exc:
+            self.log(f"TEN stop failed: {exc}", "error")
+        self.log(f"TEN agent stopped on '{self.ten_active}'")
+        self.ten_active = None
+        self.emit({"t": "ten_status", "active": False})
+
+    def _cmd_ten_ping(self) -> None:
+        if not self.ten_active:
+            self.log("TEN: no active agent to ping.", "error")
+            return
+        try:
+            self._ten_client().ping(self.ten_active)
+            self._last_ten_ping = time.time()
+            self.log(f"TEN ping ok on '{self.ten_active}'")
+        except TenError as exc:
+            self.log(f"TEN ping failed: {exc}", "error")

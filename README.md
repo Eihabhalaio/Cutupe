@@ -26,6 +26,11 @@ CustomTkinter window.
   - gives **live guidance** on how the stream is going,
   - posts short **comments** into the live chat (optional),
   - writes a detailed **end-of-stream report** automatically when the stream stops.
+- **TEN** — integrates a locally running **TEN Agent** (TEN Framework) so a
+  real-time AI voice agent can join your stream over Agora RTC:
+  - starts/stops the agent on a channel via the TEN server (`POST /start|/stop|/ping`),
+  - mints **Agora RTC access tokens** (App ID + App Certificate) for channel security,
+  - pings the agent to keep it alive.
 
 ## Requirements
 
@@ -65,6 +70,20 @@ Note the port (default `4455`) and password, then enter them in the app's
 - Use **Start** for live coaching, **Stop** to stop, and **Report** to generate
   an end-of-stream report on demand.
 
+### 4. TEN Agent (optional)
+
+Runs a real-time AI voice agent (media) secured with Agora tokens.
+
+1. Clone and run the [TEN Agent](https://github.com/TEN-framework/ten-framework)
+   server locally (its web server listens on `http://localhost:8080`).
+2. In the [Agora Console](https://console.agora.io/), create a project and copy
+   the **App ID** and **App Certificate**.
+3. In the app's **TEN** tab, enter the server URL, a **graph name** (from the
+   project's `property.json`), an **RTC channel**, your Agora App ID/Certificate,
+   then **Apply settings**.
+4. Click **Start agent** — Cutupe mints an Agora RTC token and asks TEN to launch
+   the agent on the channel.
+
 ## Run
 
 ```bash
@@ -81,6 +100,7 @@ cutupe/
 ├── obs_client.py      # OBS WebSocket wrapper
 ├── youtube_client.py  # YouTube Data API wrapper (metadata + chat)
 ├── ai_coach.py        # Gemini streaming coach
+├── ten_client.py      # TEN Agent client + Agora RTC token builder
 ├── alerts.py          # Threshold alerts with cooldowns
 ├── config.py          # Config load/save + data paths
 ├── requirements.txt
