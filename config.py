@@ -1,9 +1,9 @@
-"""Cutupe configuration: load/save a JSON config and expose data paths."""
+"""Cutupe AI configuration: load/save a JSON config and expose data paths."""
 
 import json
 from pathlib import Path
 
-APP_NAME = "Cutupe"
+APP_NAME = "Cutupe AI"
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
@@ -31,6 +31,15 @@ DEFAULTS = {
         "max_congestion": 0.05,
         "cooldown_sec": 60,
         "sound": True,
+    },
+    "ai": {
+        "enabled": False,
+        "api_key": "",
+        "model": "gemini-2.0-flash",
+        "live_interval_sec": 180,
+        "post_to_chat": True,
+        "auto_report": True,
+        "comment_prefix": "[AI] ",
     },
 }
 

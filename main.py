@@ -1,6 +1,7 @@
-"""Cutupe launcher.
+"""Cutupe AI launcher.
 
-Cutupe is a desktop control panel for managing a YouTube live stream from OBS.
+Cutupe AI is a desktop control panel for managing a YouTube live stream from
+OBS, with an AI assistant that coaches the broadcast in real time.
 
 Setup (first run):
   1. pip install -r requirements.txt

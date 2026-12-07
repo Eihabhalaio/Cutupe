@@ -1,4 +1,4 @@
-"""Cutupe GUI: a CustomTkinter control panel for OBS + YouTube live streams."""
+"""Cutupe AI GUI: a CustomTkinter control panel for OBS + YouTube live streams."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ MAX_CHAT_ROWS = 150
 class CutupeApp(ctk.CTk):
     def __init__(self) -> None:
         super().__init__()
-        self.title("Cutupe — YouTube x OBS Control")
+        self.title("Cutupe AI — YouTube x OBS Control")
         self.geometry("1180x760")
         self.minsize(1000, 680)
 
@@ -46,14 +46,14 @@ class CutupeApp(ctk.CTk):
         header.grid(row=0, column=0, sticky="ew")
         header.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(
-            header, text="CUTUPE", font=ctk.CTkFont(size=20, weight="bold")
+            header, text="CUTUPE AI", font=ctk.CTkFont(size=20, weight="bold")
         ).grid(row=0, column=0, padx=16, pady=10)
         self.lbl_conn = ctk.CTkLabel(header, text="OBS: disconnected", text_color="#e06666")
         self.lbl_conn.grid(row=0, column=2, padx=16)
 
         self.tabs = ctk.CTkTabview(self)
         self.tabs.grid(row=1, column=0, sticky="nsew", padx=10, pady=(4, 4))
-        for name in ("Dashboard", "Scenes", "YouTube", "Chat", "Alerts", "Settings"):
+        for name in ("Dashboard", "Scenes", "YouTube", "Chat", "Alerts", "AI Coach", "Settings"):
             self.tabs.add(name)
 
         self._build_dashboard(self.tabs.tab("Dashboard"))
@@ -61,6 +61,7 @@ class CutupeApp(ctk.CTk):
         self._build_youtube(self.tabs.tab("YouTube"))
         self._build_chat(self.tabs.tab("Chat"))
         self._build_alerts(self.tabs.tab("Alerts"))
+        self._build_ai(self.tabs.tab("AI Coach"))
         self._build_settings(self.tabs.tab("Settings"))
 
         self.lbl_status = ctk.CTkLabel(self, text="Starting…", anchor="w", text_color="#9aa0a6")
@@ -199,6 +200,70 @@ class CutupeApp(ctk.CTk):
         self.alert_log = ctk.CTkTextbox(root, state="disabled")
         self.alert_log.grid(row=0, column=1, sticky="nsew", pady=4)
 
+    def _build_ai(self, root) -> None:
+        root.grid_columnconfigure(1, weight=1)
+        root.grid_rowconfigure(0, weight=1)
+        cfg = self.cfg.get("ai", {})
+
+        form = ctk.CTkFrame(root)
+        form.grid(row=0, column=0, sticky="nw", padx=(0, 10), pady=4)
+
+        self.ai_enabled = ctk.BooleanVar(value=bool(cfg.get("enabled", False)))
+        ctk.CTkSwitch(form, text="Enable AI assistant", variable=self.ai_enabled).grid(
+            row=0, column=0, columnspan=2, sticky="w", padx=8, pady=8
+        )
+
+        ctk.CTkLabel(form, text="Gemini API key").grid(row=1, column=0, sticky="e", padx=8, pady=6)
+        self.ai_key = ctk.CTkEntry(form, width=220, show="•")
+        self.ai_key.insert(0, cfg.get("api_key", ""))
+        self.ai_key.grid(row=1, column=1, sticky="w", padx=8, pady=6)
+
+        ctk.CTkLabel(form, text="Model").grid(row=2, column=0, sticky="e", padx=8, pady=6)
+        self.ai_model = ctk.CTkEntry(form, width=220)
+        self.ai_model.insert(0, cfg.get("model", "gemini-2.0-flash"))
+        self.ai_model.grid(row=2, column=1, sticky="w", padx=8, pady=6)
+
+        ctk.CTkLabel(form, text="Live interval (s)").grid(row=3, column=0, sticky="e", padx=8, pady=6)
+        self.ai_interval = ctk.CTkEntry(form, width=220)
+        self.ai_interval.insert(0, str(cfg.get("live_interval_sec", 180)))
+        self.ai_interval.grid(row=3, column=1, sticky="w", padx=8, pady=6)
+
+        self.ai_post = ctk.BooleanVar(value=bool(cfg.get("post_to_chat", True)))
+        ctk.CTkSwitch(form, text="Post AI comments to live chat", variable=self.ai_post).grid(
+            row=4, column=0, columnspan=2, sticky="w", padx=8, pady=6
+        )
+        self.ai_auto = ctk.BooleanVar(value=bool(cfg.get("auto_report", True)))
+        ctk.CTkSwitch(form, text="Auto report when stream ends", variable=self.ai_auto).grid(
+            row=5, column=0, columnspan=2, sticky="w", padx=8, pady=6
+        )
+
+        ctk.CTkButton(form, text="Apply settings", command=self._apply_ai).grid(
+            row=6, column=0, columnspan=2, pady=(10, 4)
+        )
+        btns = ctk.CTkFrame(form, fg_color="transparent")
+        btns.grid(row=7, column=0, columnspan=2, pady=4)
+        ctk.CTkButton(btns, text="Start", width=90, command=lambda: self.send("ai_start")).grid(row=0, column=0, padx=3)
+        ctk.CTkButton(btns, text="Stop", width=90, command=lambda: self.send("ai_stop")).grid(row=0, column=1, padx=3)
+        ctk.CTkButton(btns, text="Report", width=90, command=lambda: self.send("ai_report")).grid(row=0, column=2, padx=3)
+        ctk.CTkLabel(
+            form,
+            text="Key also read from GEMINI_API_KEY env var.",
+            text_color="#9aa0a6",
+            justify="left",
+        ).grid(row=8, column=0, columnspan=2, sticky="w", padx=8, pady=(6, 0))
+
+        right = ctk.CTkFrame(root, fg_color="transparent")
+        right.grid(row=0, column=1, sticky="nsew", pady=4)
+        right.grid_columnconfigure(0, weight=1)
+        right.grid_rowconfigure(1, weight=3)
+        right.grid_rowconfigure(3, weight=1)
+        ctk.CTkLabel(right, text="Guidance / report", anchor="w").grid(row=0, column=0, sticky="ew")
+        self.ai_log = ctk.CTkTextbox(right, state="disabled")
+        self.ai_log.grid(row=1, column=0, sticky="nsew", pady=(2, 8))
+        ctk.CTkLabel(right, text="Posted comments", anchor="w").grid(row=2, column=0, sticky="ew")
+        self.ai_comments = ctk.CTkTextbox(right, state="disabled", height=120)
+        self.ai_comments.grid(row=3, column=0, sticky="nsew", pady=(2, 0))
+
     def _build_settings(self, root) -> None:
         root.grid_columnconfigure(1, weight=1)
         obs = self.cfg["obs"]
@@ -292,6 +357,24 @@ class CutupeApp(ctk.CTk):
         self.send("update_alert_settings", self.cfg["alerts"])
         self._log("Alert settings applied")
 
+    def _apply_ai(self) -> None:
+        try:
+            interval = int(self.ai_interval.get())
+        except ValueError:
+            interval = 180
+        self.cfg["ai"] = {
+            "enabled": bool(self.ai_enabled.get()),
+            "api_key": self.ai_key.get().strip(),
+            "model": self.ai_model.get().strip() or "gemini-2.0-flash",
+            "live_interval_sec": interval,
+            "post_to_chat": bool(self.ai_post.get()),
+            "auto_report": bool(self.ai_auto.get()),
+            "comment_prefix": self.cfg.get("ai", {}).get("comment_prefix", "[AI] "),
+        }
+        save_config(self.cfg)
+        self.send("ai_apply_settings", self.cfg["ai"])
+        self._log("AI settings applied")
+
     def _connect_obs(self) -> None:
         try:
             port = int(self.set_port.get())
@@ -326,6 +409,13 @@ class CutupeApp(ctk.CTk):
         self.alert_log.configure(state="disabled")
         if self.cfg["alerts"].get("sound", True):
             play_alert_sound()
+
+    @staticmethod
+    def _ai_write(box, text: str) -> None:
+        box.configure(state="normal")
+        box.insert("end", text)
+        box.see("end")
+        box.configure(state="disabled")
 
     def _set_scenes(self, data: dict) -> None:
         scenes = data.get("scenes", []) or ["—"]
@@ -432,6 +522,19 @@ class CutupeApp(ctk.CTk):
                 row.destroy()
         elif kind == "alert":
             self._append_alert(event["data"])
+        elif kind == "ai_status":
+            state = "running" if event.get("running") else "stopped"
+            self._ai_write(self.ai_log, f"[{time.strftime('%H:%M:%S')}] AI assistant {state}\n")
+        elif kind == "ai_guidance":
+            data = event["data"]
+            header = "=== LIVE GUIDANCE ===" if data.get("live") else "=== END-OF-STREAM REPORT ==="
+            self._ai_write(self.ai_log, f"\n{header}  {time.strftime('%H:%M:%S')}\n")
+            for point in data.get("guidance", []):
+                self._ai_write(self.ai_log, f"• {point}\n")
+        elif kind == "ai_comment":
+            data = event["data"]
+            tag = "posted" if data.get("posted") else f"failed: {data.get('error', '')}"
+            self._ai_write(self.ai_comments, f"[{tag}] {data.get('text', '')}\n")
         elif kind == "task":
             if event.get("ok"):
                 self._log(event.get("message", "done"))

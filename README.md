@@ -1,0 +1,98 @@
+# Cutupe AI
+
+**We break the code of the impossible.**
+
+Cutupe AI is a desktop control panel for running a YouTube live stream from OBS —
+with an AI assistant that watches the broadcast and coaches it in real time.
+
+It connects to **OBS WebSocket v5** for encoder/scene control and to the
+**YouTube Data API v3** for metadata and live chat, all from a single
+CustomTkinter window.
+
+## Features
+
+- **Dashboard** — one-click start/stop for streaming and recording, plus live
+  metrics: bitrate, dropped frames, FPS, CPU, memory, network congestion,
+  uptime and concurrent viewers.
+- **Scenes** — switch OBS scenes and mute/unmute audio inputs.
+- **YouTube** — authenticate, auto-find the active live broadcast, and edit the
+  title, description, tags and category.
+- **Chat** — read the live chat, send messages as the channel, and delete /
+  timeout / ban users.
+- **Alerts** — threshold-based warnings for low bitrate, dropped frames,
+  congestion and viewer counts, with per-alert cooldowns and an optional sound.
+- **AI Coach** — a Google Gemini assistant that reads OBS health, audience stats
+  and recent chat, then:
+  - gives **live guidance** on how the stream is going,
+  - posts short **comments** into the live chat (optional),
+  - writes a detailed **end-of-stream report** automatically when the stream stops.
+
+## Requirements
+
+- Python 3.9+
+- OBS Studio with the WebSocket server enabled
+- A Google account with YouTube + Google Cloud access
+- (For AI Coach) a Google Gemini API key
+
+Install dependencies:
+
+```bash
+pip install -r requirements.txt
+```
+
+## Setup
+
+### 1. OBS WebSocket
+
+In OBS: **Tools → WebSocket Server Settings → Enable WebSocket server**.
+Note the port (default `4455`) and password, then enter them in the app's
+**Settings** tab.
+
+### 2. YouTube API
+
+1. In the [Google Cloud Console](https://console.cloud.google.com/), create a
+   project and enable the **YouTube Data API v3**.
+2. Create OAuth credentials of type **Desktop app** and download the JSON.
+3. Save it as `data/client_secret.json` next to this file.
+4. In the app's **YouTube** tab, click **Authenticate** and complete the browser
+   flow. The token is cached at `data/token.json`.
+
+### 3. AI Coach (optional)
+
+- Get a Gemini API key from [Google AI Studio](https://aistudio.google.com/).
+- Open the **AI Coach** tab and paste the key (or set the `GEMINI_API_KEY`
+  environment variable), then **Apply settings**.
+- Use **Start** for live coaching, **Stop** to stop, and **Report** to generate
+  an end-of-stream report on demand.
+
+## Run
+
+```bash
+python main.py
+```
+
+## Project structure
+
+```
+cutupe/
+├── main.py            # Entry point
+├── app.py             # CustomTkinter GUI (tabs, event pump)
+├── service.py         # Background thread owning all network I/O
+├── obs_client.py      # OBS WebSocket wrapper
+├── youtube_client.py  # YouTube Data API wrapper (metadata + chat)
+├── ai_coach.py        # Gemini streaming coach
+├── alerts.py          # Threshold alerts with cooldowns
+├── config.py          # Config load/save + data paths
+├── requirements.txt
+└── data/              # Runtime secrets (git-ignored)
+    ├── config.json
+    ├── client_secret.json
+    └── token.json
+```
+
+## Notes
+
+- All network calls run on a single background thread; the GUI stays responsive
+  through two queues (commands in, events out).
+- `data/` holds secrets and is git-ignored — never commit it.
+- The YouTube API does not expose message pinning, so it is not offered here.

@@ -6,7 +6,7 @@ __pycache__/
 venv/
 env/
 
-# Cutupe runtime data and secrets (OAuth token + client secret)
+# Cutupe AI runtime data and secrets (OAuth token + client secret)
 data/
 .env
 

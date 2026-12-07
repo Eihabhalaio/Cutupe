@@ -1,4 +1,4 @@
-"""Background service thread: owns all network I/O for Cutupe.
+"""Background service thread: owns all network I/O for Cutupe AI.
 
 The GUI talks to this thread through two queues:
   * ``cmds``   - commands sent by the GUI (tuples)
@@ -10,11 +10,13 @@ across threads and keeps the Tk event loop responsive.
 
 from __future__ import annotations
 
+import os
 import queue
 import threading
 import time
 import traceback
 
+from ai_coach import AICoach
 from alerts import AlertEngine
 from config import CLIENT_SECRET_PATH, TOKEN_PATH, load_config, save_config
 from obs_client import ObsController, ObsError
@@ -35,6 +37,14 @@ class Service(threading.Thread):
         self.obs = ObsController()
         self.yt: YouTubeClient | None = None
         self.alerts = AlertEngine(self.cfg["alerts"])
+
+        self.ai: AICoach | None = None
+        self._ai_key: str | None = None
+        self._ai_model: str | None = None
+        self.ai_enabled = False
+        self._last_ai = 0.0
+        self.chat_log: list[str] = []
+        self._prev_streaming = False
 
         self.video_id = self.cfg["youtube"].get("video_id") or None
         self.chat_id: str | None = None
@@ -72,6 +82,11 @@ class Service(threading.Thread):
                 if now - self._last_video_poll >= VIDEO_POLL_SEC:
                     self._last_video_poll = now
                     self._poll_video()
+                if self.ai_enabled:
+                    interval = max(30, int(self.cfg.get("ai", {}).get("live_interval_sec", 180) or 180))
+                    if now - self._last_ai >= interval:
+                        self._last_ai = now
+                        self._run_ai(live=True)
             except Exception:
                 self.log(traceback.format_exc(limit=3), "error")
             time.sleep(0.1)
@@ -133,6 +148,16 @@ class Service(threading.Thread):
             self._cmd_unban_user(args[0])
         elif name == "update_alert_settings":
             self.alerts.update_settings(args[0])
+        elif name == "ai_apply_settings":
+            self._cmd_ai_apply(args[0])
+        elif name == "ai_start":
+            self._cmd_ai_start()
+        elif name == "ai_stop":
+            self.ai_enabled = False
+            self.emit({"t": "ai_status", "running": False})
+            self.log("AI assistant stopped")
+        elif name == "ai_report":
+            self._run_ai(live=False)
         elif name == "save_config":
             self.cfg = args[0]
             save_config(self.cfg)
@@ -176,6 +201,15 @@ class Service(threading.Thread):
         self.emit({"t": "obs_status", "data": status})
         for alert in self.alerts.evaluate(status, self._last_video):
             self.emit({"t": "alert", "data": alert})
+
+        streaming_now = bool(status.get("streaming"))
+        if self._prev_streaming and not streaming_now:
+            self.ai_enabled = False
+            self.emit({"t": "ai_status", "running": False})
+            if self._ai_ready() and self.cfg.get("ai", {}).get("auto_report", False):
+                self.log("Stream ended — generating AI report…")
+                self._run_ai(live=False)
+        self._prev_streaming = streaming_now
 
     def _poll_obs_sources(self, force: bool = False) -> None:
         if not self.obs.connected:
@@ -273,6 +307,9 @@ class Service(threading.Thread):
         items = [self._parse_chat_item(it) for it in resp.get("items", [])]
         items = [it for it in items if it]
         if items:
+            for it in items:
+                self.chat_log.append(f"{it['author']}: {it['message']}")
+            del self.chat_log[:-60]
             self.emit({"t": "chat", "data": items})
 
     @staticmethod
@@ -318,3 +355,63 @@ class Service(threading.Thread):
     def _cmd_unban_user(self, ban_id: str) -> None:
         self._ensure_yt().unban_user(ban_id)
         self.emit({"t": "task", "key": "unban_user", "ok": True})
+
+    # --- AI coach -------------------------------------------------------------
+    def _ai_ready(self) -> bool:
+        return bool(self._ai_client().api_key)
+
+    def _ai_client(self) -> AICoach:
+        cfg = self.cfg.get("ai", {})
+        api_key = (cfg.get("api_key") or os.environ.get("GEMINI_API_KEY", "")).strip()
+        model = (cfg.get("model") or "gemini-2.0-flash").strip()
+        if self.ai is None or self._ai_key != api_key or self._ai_model != model:
+            self.ai = AICoach(api_key, model)
+            self._ai_key = api_key
+            self._ai_model = model
+        return self.ai
+
+    def _cmd_ai_apply(self, settings: dict) -> None:
+        self.cfg["ai"] = dict(settings or {})
+        save_config(self.cfg)
+        self.ai = None
+        self._ai_key = None
+        self._ai_model = None
+        self.emit({"t": "task", "key": "ai_apply_settings", "ok": True, "message": "AI settings saved"})
+
+    def _cmd_ai_start(self) -> None:
+        if not self._ai_ready():
+            self.log("AI assistant needs a Gemini API key (AI Coach tab).", "error")
+            return
+        self.ai_enabled = True
+        self._last_ai = 0.0
+        self.emit({"t": "ai_status", "running": True})
+        self.log("AI live coaching started")
+
+    def _run_ai(self, live: bool = True) -> None:
+        try:
+            result = self._ai_client().analyze(
+                self._last_status, self._last_video, self.chat_log, report=not live
+            )
+        except Exception as exc:
+            self.log(f"AI: {exc}", "error")
+            self.ai_enabled = False
+            self.emit({"t": "ai_status", "running": False})
+            return
+
+        guidance = result.get("guidance", [])
+        comments = result.get("comments", [])
+        self.emit({"t": "ai_guidance", "data": {"live": live, "guidance": guidance}})
+        self.log("AI report ready" if not live else "AI live guidance updated")
+
+        ai_cfg = self.cfg.get("ai", {})
+        if not ai_cfg.get("post_to_chat", True) or not self.chat_id or not comments:
+            return
+        prefix = ai_cfg.get("comment_prefix", "[AI] ")
+        for comment in comments[:3]:
+            text = (prefix + comment)[:200]
+            try:
+                self._ensure_yt().send_chat(self.chat_id, text)
+                self.emit({"t": "ai_comment", "data": {"text": comment, "posted": True}})
+                time.sleep(0.5)
+            except Exception as exc:
+                self.emit({"t": "ai_comment", "data": {"text": comment, "posted": False, "error": str(exc)}})
