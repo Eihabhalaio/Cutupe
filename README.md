@@ -1,6 +1,6 @@
 # Cutupe AI
 
-<img src="https://ibb.co/vvQcrj6C" alt="Alt Text" width="1000" />
+![Cutupe AI]https://ibb.co/vvQcrj6C
 
 **We break the code of the impossible.**
 
