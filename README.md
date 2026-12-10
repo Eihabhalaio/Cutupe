@@ -1,5 +1,7 @@
 # Cutupe AI
 
+![Cutupe AI]https://ibb.co/vvQcrj6C
+
 **We break the code of the impossible.**
 
 Cutupe AI is a desktop control panel for running a YouTube live stream from OBS —
