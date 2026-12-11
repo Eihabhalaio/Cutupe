@@ -1,4 +1,4 @@
-# Cutupe AI
+# Cutupe
 
 ![Cutupe AI](docs/logo.png)
 
