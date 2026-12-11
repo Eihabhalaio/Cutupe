@@ -1,0 +1,20 @@
+{
+  "name": "cutupe-electron",
+  "version": "1.0.0",
+  "description": "Cutupe AI (Node/Electron edition) — a desktop control panel for OBS + YouTube live streams with a Gemini AI coach.",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "license": "MIT",
+  "dependencies": {
+    "google-auth-library": "^9.14.0",
+    "obs-websocket-js": "^5.0.6"
+  },
+  "optionalDependencies": {
+    "agora-token": "^2.0.4"
+  },
+  "devDependencies": {
+    "electron": "^31.3.0"
+  }
+}

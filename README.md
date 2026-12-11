@@ -112,6 +112,20 @@ cutupe/
     └── token.json
 ```
 
+## Node / Electron edition
+
+A **Node.js (Electron)** port of Cutupe AI lives in [`electron/`](electron/).
+It mirrors this Python app feature-for-feature — the same tabs, config schema and
+multi-host OBS auto-connect — packaged as an Electron desktop app.
+
+```bash
+cd electron
+npm install
+npm start
+```
+
+See [electron/README.md](electron/README.md) for full setup.
+
 ## Notes
 
 - All network calls run on a single background thread; the GUI stays responsive

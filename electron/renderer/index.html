@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:;" />
+  <title>Cutupe AI — YouTube x OBS Control</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">CUTUPE AI</div>
+    <div id="conn" class="conn disconnected">OBS: disconnected</div>
+  </header>
+
+  <nav id="tabs">
+    <button class="tab active" data-tab="dashboard">Dashboard</button>
+    <button class="tab" data-tab="scenes">Scenes</button>
+    <button class="tab" data-tab="youtube">YouTube</button>
+    <button class="tab" data-tab="chat">Chat</button>
+    <button class="tab" data-tab="alerts">Alerts</button>
+    <button class="tab" data-tab="ai">AI Coach</button>
+    <button class="tab" data-tab="ten">TEN</button>
+    <button class="tab" data-tab="settings">Settings</button>
+  </nav>
+
+  <main>
+    <!-- Dashboard -->
+    <section id="tab-dashboard" class="panel active">
+      <div class="btn-row">
+        <button data-cmd="start_stream">START STREAM</button>
+        <button data-cmd="stop_stream">STOP STREAM</button>
+        <button data-cmd="start_record">START REC</button>
+        <button data-cmd="stop_record">STOP REC</button>
+      </div>
+      <div id="metrics" class="metrics"></div>
+    </section>
+
+    <!-- Scenes -->
+    <section id="tab-scenes" class="panel">
+      <div class="row">
+        <label>Scene:</label>
+        <select id="scene-select"></select>
+      </div>
+      <fieldset class="box">
+        <legend>Audio inputs</legend>
+        <div id="sources" class="sources"></div>
+      </fieldset>
+    </section>
+
+    <!-- YouTube -->
+    <section id="tab-youtube" class="panel">
+      <div class="btn-row">
+        <button data-cmd="auth_youtube">Authenticate</button>
+        <button data-cmd="find_live">Find live video</button>
+        <input id="video-input" placeholder="video id / URL" />
+        <button id="video-load">Load</button>
+        <div id="channel" class="muted right">channel: —</div>
+      </div>
+
+      <div class="form-grid">
+        <label>Title</label>
+        <input id="video-title" />
+
+        <label class="top">Description</label>
+        <textarea id="video-desc" rows="7"></textarea>
+
+        <label>Tags (comma separated)</label>
+        <input id="video-tags" />
+
+        <label>Category</label>
+        <select id="category-select"></select>
+      </div>
+      <div class="right"><button id="video-save">Save metadata</button></div>
+    </section>
+
+    <!-- Chat -->
+    <section id="tab-chat" class="panel chat-panel">
+      <fieldset class="box fill">
+        <legend>Live chat</legend>
+        <div id="chat-feed" class="chat-feed"></div>
+      </fieldset>
+      <div class="row">
+        <input id="chat-input" placeholder="Send a message as the channel…" />
+        <button id="chat-send">Send</button>
+      </div>
+    </section>
+
+    <!-- Alerts -->
+    <section id="tab-alerts" class="panel two-col">
+      <div class="col">
+        <div class="form-grid compact">
+          <label>Min bitrate (kbps)</label><input id="al-min_bitrate_kbps" />
+          <label>Max dropped (%)</label><input id="al-max_dropped_pct" />
+          <label>Min viewers</label><input id="al-min_viewers" />
+          <label>Max congestion (0-1)</label><input id="al-max_congestion" />
+          <label>Cooldown (s)</label><input id="al-cooldown_sec" />
+        </div>
+        <label class="check"><input type="checkbox" id="al-sound" /> Sound on alert</label>
+        <button id="al-apply">Apply</button>
+      </div>
+      <div class="col">
+        <fieldset class="box fill">
+          <legend>Alert log</legend>
+          <textarea id="alert-log" readonly></textarea>
+        </fieldset>
+      </div>
+    </section>
+
+    <!-- AI Coach -->
+    <section id="tab-ai" class="panel two-col">
+      <div class="col">
+        <label class="check"><input type="checkbox" id="ai-enabled" /> Enable AI assistant</label>
+        <div class="form-grid compact">
+          <label>Gemini API key</label><input id="ai-key" type="password" />
+          <label>Model</label><input id="ai-model" />
+          <label>Live interval (s)</label><input id="ai-interval" />
+        </div>
+        <label class="check"><input type="checkbox" id="ai-post" /> Post AI comments to live chat</label>
+        <label class="check"><input type="checkbox" id="ai-auto" /> Auto report when stream ends</label>
+        <button id="ai-apply">Apply settings</button>
+        <div class="btn-row">
+          <button id="ai-start">Start</button>
+          <button id="ai-stop">Stop</button>
+          <button id="ai-report">Report</button>
+        </div>
+        <p class="muted">Key also read from GEMINI_API_KEY env var.</p>
+      </div>
+      <div class="col">
+        <label>Guidance / report</label>
+        <textarea id="ai-log" readonly class="grow"></textarea>
+        <label>Posted comments</label>
+        <textarea id="ai-comments" readonly rows="6"></textarea>
+      </div>
+    </section>
+
+    <!-- TEN -->
+    <section id="tab-ten" class="panel two-col">
+      <div class="col">
+        <div class="form-grid compact">
+          <label>TEN server URL</label><input id="ten-server_url" />
+          <label>Graph name</label><input id="ten-graph_name" />
+          <label>RTC channel</label><input id="ten-channel_name" />
+          <label>User UID</label><input id="ten-user_uid" />
+          <label>Bot UID</label><input id="ten-bot_uid" />
+          <label>Timeout (s, -1 = none)</label><input id="ten-timeout" />
+          <label>Agora App ID</label><input id="ten-agora_app_id" />
+          <label>Agora App Certificate</label><input id="ten-agora_app_certificate" type="password" />
+          <label>Token expiry (s)</label><input id="ten-token_expire_sec" />
+        </div>
+        <button id="ten-apply">Apply settings</button>
+        <div class="btn-row">
+          <button id="ten-start">Start agent</button>
+          <button id="ten-stop">Stop</button>
+          <button id="ten-ping">Ping</button>
+        </div>
+        <p class="muted">Needs a local TEN Agent server (default :8080). Paste your Agora App ID + Certificate for token security.</p>
+      </div>
+      <div class="col">
+        <label>Agent log</label>
+        <textarea id="ten-log" readonly class="grow"></textarea>
+        <label>Last Agora RTC token</label>
+        <textarea id="ten-token" readonly rows="6"></textarea>
+      </div>
+    </section>
+
+    <!-- Settings -->
+    <section id="tab-settings" class="panel">
+      <h3>OBS WebSocket</h3>
+      <div class="form-grid compact">
+        <label>Host</label><input id="set-host" />
+        <label>Port</label><input id="set-port" />
+        <label>Password</label><input id="set-pass" type="password" />
+      </div>
+      <button id="set-connect">Connect OBS</button>
+
+      <h3>YouTube</h3>
+      <div class="form-grid compact">
+        <label>Region code</label><input id="set-region" />
+      </div>
+      <p class="muted" id="set-secret-path"></p>
+      <button id="set-save">Save settings</button>
+    </section>
+  </main>
+
+  <footer id="status">Starting…</footer>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

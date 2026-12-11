@@ -1,0 +1,9 @@
+# Dependencies
+node_modules/
+
+# Cutupe runtime data and secrets (OAuth token + client secret)
+data/
+
+# OS / editor
+.DS_Store
+Thumbs.db

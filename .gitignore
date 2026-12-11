@@ -11,8 +11,9 @@ env/
 data/
 .env
 
-# Personal build (kept local only)
+# Personal builds (kept local only)
 cutupe-personal/
+cutupe-personal-fly/
 
 # OS / editor
 .DS_Store
