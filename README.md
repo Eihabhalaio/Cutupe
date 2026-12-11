@@ -1,6 +1,6 @@
 # Cutupe AI
 
-![Cutupe AI]https://ibb.co/vvQcrj6C
+![Cutupe AI](docs/logo.png)
 
 **We break the code of the impossible.**
 
