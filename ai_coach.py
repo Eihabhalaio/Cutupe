@@ -1,14 +1,13 @@
-"""AI-powered streaming coach for Cutupe AI.
+"""Gemini-powered streaming coach for Cutupe AI.
 
 Given a snapshot of the broadcast (OBS encoder health, YouTube live stats and
-recent chat) this module asks an AI model to:
+recent chat) this module asks Google Gemini to:
   * write short comments that can be posted into the YouTube live chat, and
   * produce detailed, actionable guidance on how the stream is going.
 
-Two backends are supported: Google Gemini (cloud, Generative Language REST API)
-and a local Ollama server. Both are called through ``urllib`` so the app needs
-no extra SDK dependency. The provider is chosen in the config; Gemini reads its
-API key from the config or the ``GEMINI_API_KEY`` environment variable.
+It talks to the Generative Language REST API through ``urllib`` so the app does
+not need an extra SDK dependency. The API key is read from the config or the
+``GEMINI_API_KEY`` environment variable.
 """
 
 from __future__ import annotations
@@ -18,7 +17,6 @@ import urllib.error
 import urllib.request
 
 API_ROOT = "https://generativelanguage.googleapis.com/v1beta/models"
-OLLAMA_BASE_URL = "http://localhost:11434"
 
 SYSTEM_PROMPT = (
     "You are Cutupe AI, a live broadcast coach for a YouTube streamer. "
@@ -56,24 +54,9 @@ def _extract_json(text: str) -> dict:
 
 
 class AICoach:
-    def __init__(
-        self,
-        api_key: str,
-        model: str = "",
-        provider: str = "gemini",
-        base_url: str = "",
-    ):
+    def __init__(self, api_key: str, model: str = "gemini-3.8-flash"):
         self.api_key = (api_key or "").strip()
-        self.model = (model or "").strip()
-        self.provider = (provider or "gemini").strip().lower()
-        self.base_url = (base_url or OLLAMA_BASE_URL).strip().rstrip("/")
-
-    @property
-    def ready(self) -> bool:
-        """Ollama runs locally (no key); Gemini needs an API key."""
-        if self.provider == "ollama":
-            return bool(self.model)
-        return bool(self.api_key)
+        self.model = (model or "gemini-3.8-flash").strip()
 
     # -- prompt building -------------------------------------------------------
     def _build_prompt(self, obs_status, video, chat_lines, report: bool) -> str:
@@ -116,27 +99,13 @@ class AICoach:
 
     # -- API call --------------------------------------------------------------
     def analyze(self, obs_status=None, video=None, chat_lines=None, report: bool = False) -> dict:
-        if not self.ready:
-            if self.provider == "ollama":
-                raise AIError("Missing Ollama model name (AI Coach tab).")
+        if not self.api_key:
             raise AIError(
                 "Missing Gemini API key. Add it in the AI Coach tab or set GEMINI_API_KEY."
             )
 
         prompt = self._build_prompt(obs_status, video, chat_lines, report)
-        if self.provider == "ollama":
-            text = self._call_ollama(prompt)
-        else:
-            text = self._call_gemini(prompt)
-
-        parsed = _extract_json(text)
-        comments = [str(c).strip() for c in parsed.get("comments", []) if str(c).strip()]
-        guidance = [str(g).strip() for g in parsed.get("guidance", []) if str(g).strip()]
-        return {"comments": comments, "guidance": guidance}
-
-    def _call_gemini(self, prompt: str) -> str:
-        model = self.model or "gemini-3.8-flash"
-        url = f"{API_ROOT}/{model}:generateContent?key={self.api_key}"
+        url = f"{API_ROOT}/{self.model}:generateContent?key={self.api_key}"
         body = {
             "contents": [{"role": "user", "parts": [{"text": SYSTEM_PROMPT + "\n\n" + prompt}]}],
             "generationConfig": {
@@ -160,39 +129,11 @@ class AICoach:
             raise AIError(f"Gemini network error: {exc.reason}") from exc
 
         try:
-            return payload["candidates"][0]["content"]["parts"][0]["text"]
+            text = payload["candidates"][0]["content"]["parts"][0]["text"]
         except (KeyError, IndexError) as exc:
             raise AIError(f"Unexpected Gemini response: {json.dumps(payload)[:300]}") from exc
 
-    def _call_ollama(self, prompt: str) -> str:
-        model = self.model or "llama3.1"
-        url = f"{self.base_url}/api/chat"
-        body = {
-            "model": model,
-            "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": prompt},
-            ],
-            "stream": False,
-            "format": "json",
-            "options": {"temperature": 0.5},
-        }
-        req = urllib.request.Request(
-            url,
-            data=json.dumps(body).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=120) as resp:
-                payload = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", "ignore")
-            raise AIError(f"Ollama HTTP {exc.code}: {detail[:300]}") from exc
-        except urllib.error.URLError as exc:
-            raise AIError(f"Ollama network error: {exc.reason}") from exc
-
-        try:
-            return payload["message"]["content"]
-        except (KeyError, TypeError) as exc:
-            raise AIError(f"Unexpected Ollama response: {json.dumps(payload)[:300]}") from exc
+        parsed = _extract_json(text)
+        comments = [str(c).strip() for c in parsed.get("comments", []) if str(c).strip()]
+        guidance = [str(g).strip() for g in parsed.get("guidance", []) if str(g).strip()]
+        return {"comments": comments, "guidance": guidance}

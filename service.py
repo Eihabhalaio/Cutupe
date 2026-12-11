@@ -43,8 +43,6 @@ class Service(threading.Thread):
         self.ai: AICoach | None = None
         self._ai_key: str | None = None
         self._ai_model: str | None = None
-        self._ai_provider: str | None = None
-        self._ai_base_url: str | None = None
         self.ai_enabled = False
         self._last_ai = 0.0
         self.chat_log: list[str] = []
@@ -413,27 +411,16 @@ class Service(threading.Thread):
 
     # --- AI coach -------------------------------------------------------------
     def _ai_ready(self) -> bool:
-        return self._ai_client().ready
+        return bool(self._ai_client().api_key)
 
     def _ai_client(self) -> AICoach:
         cfg = self.cfg.get("ai", {})
-        provider = (cfg.get("provider") or "gemini").strip().lower()
         api_key = (cfg.get("api_key") or os.environ.get("GEMINI_API_KEY", "")).strip()
-        default_model = "llama3.1" if provider == "ollama" else "gemini-3.8-flash"
-        model = (cfg.get("model") or default_model).strip()
-        base_url = (cfg.get("base_url") or "").strip()
-        if (
-            self.ai is None
-            or self._ai_key != api_key
-            or self._ai_model != model
-            or self._ai_provider != provider
-            or self._ai_base_url != base_url
-        ):
-            self.ai = AICoach(api_key, model, provider=provider, base_url=base_url)
+        model = (cfg.get("model") or "gemini-3.8-flash").strip()
+        if self.ai is None or self._ai_key != api_key or self._ai_model != model:
+            self.ai = AICoach(api_key, model)
             self._ai_key = api_key
             self._ai_model = model
-            self._ai_provider = provider
-            self._ai_base_url = base_url
         return self.ai
 
     def _cmd_ai_apply(self, settings: dict) -> None:
@@ -442,13 +429,11 @@ class Service(threading.Thread):
         self.ai = None
         self._ai_key = None
         self._ai_model = None
-        self._ai_provider = None
-        self._ai_base_url = None
         self.emit({"t": "task", "key": "ai_apply_settings", "ok": True, "message": "AI settings saved"})
 
     def _cmd_ai_start(self) -> None:
         if not self._ai_ready():
-            self.log("AI assistant is not configured (check the AI Coach tab).", "error")
+            self.log("AI assistant needs a Gemini API key (AI Coach tab).", "error")
             return
         self.ai_enabled = True
         self._last_ai = 0.0
