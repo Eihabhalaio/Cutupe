@@ -4,11 +4,15 @@ __pycache__/
 *.egg-info/
 .venv/
 venv/
+venv1/
 env/
 
 # Cutupe AI runtime data and secrets (OAuth token + client secret)
 data/
 .env
+
+# Personal build (kept local only)
+cutupe-personal/
 
 # OS / editor
 .DS_Store

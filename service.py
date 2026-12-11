@@ -43,6 +43,8 @@ class Service(threading.Thread):
         self.ai: AICoach | None = None
         self._ai_key: str | None = None
         self._ai_model: str | None = None
+        self._ai_provider: str | None = None
+        self._ai_base_url: str | None = None
         self.ai_enabled = False
         self._last_ai = 0.0
         self.chat_log: list[str] = []
@@ -187,10 +189,26 @@ class Service(threading.Thread):
             self._stop.set()
 
     # --- OBS ------------------------------------------------------------------
-    def _auto_connect(self) -> None:
+    def _obs_hosts(self) -> list[str]:
+        """Candidate OBS hosts from the config; a comma-separated list is allowed."""
+        raw = str(self.cfg.get("obs", {}).get("host", "") or "")
+        hosts = [h.strip() for h in raw.split(",") if h.strip()]
+        return hosts or ["localhost"]
+
+    def _connect_any_obs(self) -> dict:
+        """Connect to the first candidate host that answers."""
         obs_cfg = self.cfg["obs"]
+        last_exc: Exception | None = None
+        for host in self._obs_hosts():
+            try:
+                return self.obs.connect(host, obs_cfg["port"], obs_cfg["password"])
+            except Exception as exc:
+                last_exc = exc
+        raise last_exc if last_exc is not None else ObsError("No OBS host configured")
+
+    def _auto_connect(self) -> None:
         try:
-            info = self.obs.connect(obs_cfg["host"], obs_cfg["port"], obs_cfg["password"])
+            info = self._connect_any_obs()
             self.emit({"t": "obs_conn", "connected": True, "info": info})
             self.log(f"Connected to OBS {info['obs_version']}")
             self._poll_obs_sources(force=True)
@@ -200,12 +218,22 @@ class Service(threading.Thread):
 
     def _cmd_connect_obs(self, host: str, port: int, password: str) -> None:
         self.obs.disconnect()
-        info = self.obs.connect(host, port, password)
-        self.cfg["obs"] = {"host": host, "port": int(port), "password": password}
-        save_config(self.cfg)
-        self.emit({"t": "obs_conn", "connected": True, "info": info})
-        self.log(f"Connected to OBS {info['obs_version']}")
-        self._poll_obs_sources(force=True)
+        hosts = [h.strip() for h in str(host or "").split(",") if h.strip()] or ["localhost"]
+        last_exc: Exception | None = None
+        for candidate in hosts:
+            try:
+                info = self.obs.connect(candidate, int(port), password)
+            except Exception as exc:
+                last_exc = exc
+                continue
+            self.cfg["obs"] = {"host": host, "port": int(port), "password": password}
+            save_config(self.cfg)
+            self.emit({"t": "obs_conn", "connected": True, "info": info})
+            self.log(f"Connected to OBS {info['obs_version']}")
+            self._poll_obs_sources(force=True)
+            return
+        self.emit({"t": "obs_conn", "connected": False})
+        raise last_exc if last_exc is not None else ObsError("No OBS host configured")
 
     def _poll_obs_status(self) -> None:
         if not self.obs.connected:
@@ -213,9 +241,16 @@ class Service(threading.Thread):
         try:
             status = self.obs.status()
         except (ObsError, Exception) as exc:
-            self.emit({"t": "obs_conn", "connected": False})
-            self.log(f"OBS connection lost: {exc}", "error")
             self.obs.disconnect()
+            self.log(f"OBS connection lost: {exc} — trying candidate hosts", "error")
+            try:
+                info = self._connect_any_obs()
+            except Exception as retry_exc:
+                self.emit({"t": "obs_conn", "connected": False})
+                self.log(f"OBS reconnect failed: {retry_exc}", "error")
+                return
+            self.emit({"t": "obs_conn", "connected": True, "info": info})
+            self.log(f"Reconnected to OBS {info['obs_version']}")
             return
         self._last_status = status
         self.emit({"t": "obs_status", "data": status})
@@ -378,16 +413,27 @@ class Service(threading.Thread):
 
     # --- AI coach -------------------------------------------------------------
     def _ai_ready(self) -> bool:
-        return bool(self._ai_client().api_key)
+        return self._ai_client().ready
 
     def _ai_client(self) -> AICoach:
         cfg = self.cfg.get("ai", {})
+        provider = (cfg.get("provider") or "gemini").strip().lower()
         api_key = (cfg.get("api_key") or os.environ.get("GEMINI_API_KEY", "")).strip()
-        model = (cfg.get("model") or "gemini-2.0-flash").strip()
-        if self.ai is None or self._ai_key != api_key or self._ai_model != model:
-            self.ai = AICoach(api_key, model)
+        default_model = "llama3.1" if provider == "ollama" else "gemini-3.8-flash"
+        model = (cfg.get("model") or default_model).strip()
+        base_url = (cfg.get("base_url") or "").strip()
+        if (
+            self.ai is None
+            or self._ai_key != api_key
+            or self._ai_model != model
+            or self._ai_provider != provider
+            or self._ai_base_url != base_url
+        ):
+            self.ai = AICoach(api_key, model, provider=provider, base_url=base_url)
             self._ai_key = api_key
             self._ai_model = model
+            self._ai_provider = provider
+            self._ai_base_url = base_url
         return self.ai
 
     def _cmd_ai_apply(self, settings: dict) -> None:
@@ -396,11 +442,13 @@ class Service(threading.Thread):
         self.ai = None
         self._ai_key = None
         self._ai_model = None
+        self._ai_provider = None
+        self._ai_base_url = None
         self.emit({"t": "task", "key": "ai_apply_settings", "ok": True, "message": "AI settings saved"})
 
     def _cmd_ai_start(self) -> None:
         if not self._ai_ready():
-            self.log("AI assistant needs a Gemini API key (AI Coach tab).", "error")
+            self.log("AI assistant is not configured (check the AI Coach tab).", "error")
             return
         self.ai_enabled = True
         self._last_ai = 0.0

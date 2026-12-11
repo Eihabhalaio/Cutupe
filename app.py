@@ -214,44 +214,57 @@ class CutupeApp(ctk.CTk):
             row=0, column=0, columnspan=2, sticky="w", padx=8, pady=8
         )
 
-        ctk.CTkLabel(form, text="Gemini API key").grid(row=1, column=0, sticky="e", padx=8, pady=6)
+        ctk.CTkLabel(form, text="Provider").grid(row=1, column=0, sticky="e", padx=8, pady=6)
+        self.ai_provider = ctk.CTkSegmentedButton(form, values=["Gemini", "Ollama"])
+        self.ai_provider.set(
+            "Ollama" if (cfg.get("provider") or "gemini").lower() == "ollama" else "Gemini"
+        )
+        self.ai_provider.grid(row=1, column=1, sticky="w", padx=8, pady=6)
+
+        ctk.CTkLabel(form, text="Gemini API key").grid(row=2, column=0, sticky="e", padx=8, pady=6)
         self.ai_key = ctk.CTkEntry(form, width=220, show="•")
         self.ai_key.insert(0, cfg.get("api_key", ""))
-        self.ai_key.grid(row=1, column=1, sticky="w", padx=8, pady=6)
+        self.ai_key.grid(row=2, column=1, sticky="w", padx=8, pady=6)
 
-        ctk.CTkLabel(form, text="Model").grid(row=2, column=0, sticky="e", padx=8, pady=6)
+        ctk.CTkLabel(form, text="Ollama base URL").grid(row=3, column=0, sticky="e", padx=8, pady=6)
+        self.ai_base_url = ctk.CTkEntry(form, width=220)
+        self.ai_base_url.insert(0, cfg.get("base_url", "http://localhost:11434"))
+        self.ai_base_url.grid(row=3, column=1, sticky="w", padx=8, pady=6)
+
+        ctk.CTkLabel(form, text="Model").grid(row=4, column=0, sticky="e", padx=8, pady=6)
         self.ai_model = ctk.CTkEntry(form, width=220)
-        self.ai_model.insert(0, cfg.get("model", "gemini-2.0-flash"))
-        self.ai_model.grid(row=2, column=1, sticky="w", padx=8, pady=6)
+        self.ai_model.insert(0, cfg.get("model", "gemini-3.8-flash"))
+        self.ai_model.grid(row=4, column=1, sticky="w", padx=8, pady=6)
 
-        ctk.CTkLabel(form, text="Live interval (s)").grid(row=3, column=0, sticky="e", padx=8, pady=6)
+        ctk.CTkLabel(form, text="Live interval (s)").grid(row=5, column=0, sticky="e", padx=8, pady=6)
         self.ai_interval = ctk.CTkEntry(form, width=220)
         self.ai_interval.insert(0, str(cfg.get("live_interval_sec", 180)))
-        self.ai_interval.grid(row=3, column=1, sticky="w", padx=8, pady=6)
+        self.ai_interval.grid(row=5, column=1, sticky="w", padx=8, pady=6)
 
         self.ai_post = ctk.BooleanVar(value=bool(cfg.get("post_to_chat", True)))
         ctk.CTkSwitch(form, text="Post AI comments to live chat", variable=self.ai_post).grid(
-            row=4, column=0, columnspan=2, sticky="w", padx=8, pady=6
+            row=6, column=0, columnspan=2, sticky="w", padx=8, pady=6
         )
         self.ai_auto = ctk.BooleanVar(value=bool(cfg.get("auto_report", True)))
         ctk.CTkSwitch(form, text="Auto report when stream ends", variable=self.ai_auto).grid(
-            row=5, column=0, columnspan=2, sticky="w", padx=8, pady=6
+            row=7, column=0, columnspan=2, sticky="w", padx=8, pady=6
         )
 
         ctk.CTkButton(form, text="Apply settings", command=self._apply_ai).grid(
-            row=6, column=0, columnspan=2, pady=(10, 4)
+            row=8, column=0, columnspan=2, pady=(10, 4)
         )
         btns = ctk.CTkFrame(form, fg_color="transparent")
-        btns.grid(row=7, column=0, columnspan=2, pady=4)
+        btns.grid(row=9, column=0, columnspan=2, pady=4)
         ctk.CTkButton(btns, text="Start", width=90, command=lambda: self.send("ai_start")).grid(row=0, column=0, padx=3)
         ctk.CTkButton(btns, text="Stop", width=90, command=lambda: self.send("ai_stop")).grid(row=0, column=1, padx=3)
         ctk.CTkButton(btns, text="Report", width=90, command=lambda: self.send("ai_report")).grid(row=0, column=2, padx=3)
         ctk.CTkLabel(
             form,
-            text="Key also read from GEMINI_API_KEY env var.",
+            text="Gemini key also read from GEMINI_API_KEY env var. Ollama runs locally — no key needed.",
             text_color="#9aa0a6",
             justify="left",
-        ).grid(row=8, column=0, columnspan=2, sticky="w", padx=8, pady=(6, 0))
+            wraplength=300,
+        ).grid(row=10, column=0, columnspan=2, sticky="w", padx=8, pady=(6, 0))
 
         right = ctk.CTkFrame(root, fg_color="transparent")
         right.grid(row=0, column=1, sticky="nsew", pady=4)
@@ -417,10 +430,14 @@ class CutupeApp(ctk.CTk):
             interval = int(self.ai_interval.get())
         except ValueError:
             interval = 180
+        provider = "ollama" if self.ai_provider.get() == "Ollama" else "gemini"
+        default_model = "llama3.1" if provider == "ollama" else "gemini-3.8-flash"
         self.cfg["ai"] = {
             "enabled": bool(self.ai_enabled.get()),
+            "provider": provider,
             "api_key": self.ai_key.get().strip(),
-            "model": self.ai_model.get().strip() or "gemini-2.0-flash",
+            "base_url": self.ai_base_url.get().strip(),
+            "model": self.ai_model.get().strip() or default_model,
             "live_interval_sec": interval,
             "post_to_chat": bool(self.ai_post.get()),
             "auto_report": bool(self.ai_auto.get()),

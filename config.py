@@ -34,8 +34,10 @@ DEFAULTS = {
     },
     "ai": {
         "enabled": False,
+        "provider": "gemini",
         "api_key": "",
-        "model": "gemini-2.0-flash",
+        "model": "gemini-3.8-flash",
+        "base_url": "http://localhost:11434",
         "live_interval_sec": 180,
         "post_to_chat": True,
         "auto_report": True,
