@@ -166,20 +166,76 @@
 
     <!-- Settings -->
     <section id="tab-settings" class="panel">
-      <h3>OBS WebSocket</h3>
+      <h3>OBS WebSocket connection</h3>
       <div class="form-grid compact">
-        <label>Host</label><input id="set-host" />
+        <label>Host</label><input id="set-host" placeholder="localhost  or  host1,host2" />
         <label>Port</label><input id="set-port" />
         <label>Password</label><input id="set-pass" type="password" />
+        <label>obs64.exe path</label><input id="set-obs-exe_path" placeholder="blank = auto-detect" />
       </div>
-      <button id="set-connect">Connect OBS</button>
+      <p class="muted">Comma-separated hosts are tried in order (multi-PC streaming).</p>
+      <label class="check"><input type="checkbox" id="set-obs-auto_restart" /> Kill + relaunch OBS automatically if it crashes</label>
+      <div class="btn-row">
+        <button id="set-connect">Connect OBS</button>
+        <button id="set-disconnect" class="danger">Disconnect</button>
+      </div>
 
       <h3>YouTube</h3>
       <div class="form-grid compact">
         <label>Region code</label><input id="set-region" />
+        <label>Client secrets</label><input id="set-secret-path" readonly />
       </div>
-      <p class="muted" id="set-secret-path"></p>
-      <button id="set-save">Save settings</button>
+      <div class="btn-row">
+        <button data-cmd="auth_youtube">Authenticate</button>
+        <button id="set-open-data">Open data folder</button>
+      </div>
+
+      <h3>AI Coach</h3>
+      <label class="check"><input type="checkbox" id="set-ai-enabled" /> Enable AI assistant</label>
+      <div class="form-grid compact">
+        <label>Gemini API key</label><input id="set-ai-key" type="password" />
+        <label>Model</label><input id="set-ai-model" />
+        <label>Live interval (s)</label><input id="set-ai-interval" />
+      </div>
+      <label class="check"><input type="checkbox" id="set-ai-post" /> Post AI comments to live chat</label>
+      <label class="check"><input type="checkbox" id="set-ai-auto" /> Auto report when stream ends</label>
+
+      <h3>Alerts</h3>
+      <div class="form-grid compact">
+        <label>Min bitrate (kbps)</label><input id="set-al-min_bitrate_kbps" />
+        <label>Max dropped (%)</label><input id="set-al-max_dropped_pct" />
+        <label>Min viewers</label><input id="set-al-min_viewers" />
+        <label>Max congestion (0-1)</label><input id="set-al-max_congestion" />
+        <label>Cooldown (s)</label><input id="set-al-cooldown_sec" />
+      </div>
+      <label class="check"><input type="checkbox" id="set-al-sound" /> Sound on alert</label>
+
+      <h3>TEN Agent</h3>
+      <div class="form-grid compact">
+        <label>TEN server URL</label><input id="set-ten-server_url" />
+        <label>Graph name</label><input id="set-ten-graph_name" />
+        <label>RTC channel</label><input id="set-ten-channel_name" />
+        <label>User UID</label><input id="set-ten-user_uid" />
+        <label>Bot UID</label><input id="set-ten-bot_uid" />
+        <label>Timeout (s, -1 = none)</label><input id="set-ten-timeout" />
+        <label>Agora App ID</label><input id="set-ten-agora_app_id" />
+        <label>Agora App Certificate</label><input id="set-ten-agora_app_certificate" type="password" />
+        <label>Token expiry (s)</label><input id="set-ten-token_expire_sec" />
+      </div>
+
+      <h3>App preferences</h3>
+      <label class="check"><input type="checkbox" id="set-app-auto_connect" /> Auto-connect to OBS on startup</label>
+      <label class="check"><input type="checkbox" id="set-app-auto_start_ai" /> Start AI coaching automatically on launch</label>
+
+      <h3>Configuration</h3>
+      <p class="muted" id="set-config-path"></p>
+      <div class="btn-row">
+        <button id="set-save">Save all settings</button>
+        <button id="set-open-config">Open config file</button>
+        <button id="set-open-dir">Open data folder</button>
+        <button id="set-reload">Reload from disk</button>
+        <button id="set-reset" class="danger">Reset to defaults</button>
+      </div>
     </section>
   </main>
 

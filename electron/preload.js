@@ -13,4 +13,10 @@ contextBridge.exposeInMainWorld('cutupe', {
 
   /** Read the current config + data paths (for form prefill). */
   getConfig: () => ipcRenderer.invoke('get-config'),
+
+  /** Configuration menu actions. */
+  openConfig: () => ipcRenderer.invoke('open-config'),
+  openDataDir: () => ipcRenderer.invoke('open-data-dir'),
+  reloadConfig: () => ipcRenderer.invoke('reload-config'),
+  resetConfig: () => ipcRenderer.invoke('reset-config'),
 });

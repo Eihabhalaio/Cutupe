@@ -9,6 +9,9 @@
  */
 
 const { EventEmitter } = require('events');
+const { execFile, spawn } = require('child_process');
+const fs = require('fs');
+const path = require('path');
 
 const { AICoach } = require('./ai');
 const { AlertEngine } = require('./alerts');
@@ -22,6 +25,11 @@ const SCENE_POLL_SEC = 3.0;
 const VIDEO_POLL_SEC = 10.0;
 const CHAT_FALLBACK_MS = 4000;
 const TEN_PING_SEC = 30.0;
+const OBS_STATUS_TIMEOUT_MS = 5000;
+const OBS_RESTART_COOLDOWN_MS = 30000;
+const OBS_RESTART_WAIT_MS = 2500;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const CHAT_TYPES = ['textMessageEvent', 'superChatEvent', 'superStickerEvent'];
 
@@ -30,6 +38,10 @@ class Service extends EventEmitter {
     super();
     this.cfg = loadConfig();
     this.obs = new ObsController();
+    this.obs.on('closed', () => this._onObsClosed());
+    this._obsWanted = false;
+    this._restartingObs = false;
+    this._lastObsRestart = 0;
     this.yt = null;
     this.alerts = new AlertEngine(this.cfg.alerts);
 
@@ -74,10 +86,19 @@ class Service extends EventEmitter {
   }
 
   async start() {
-    try {
-      await this._autoConnect();
-    } catch (_e) {
-      /* reported inside */
+    const appCfg = this.cfg.app || {};
+    if (appCfg.auto_connect !== false) {
+      try {
+        await this._autoConnect();
+      } catch (_e) {
+        /* reported inside */
+      }
+    }
+    if (appCfg.auto_start_ai && this._aiReady()) {
+      this.aiEnabled = true;
+      this._lastAi = 0;
+      this.emitEvent({ t: 'ai_status', running: true });
+      this.log('AI live coaching started');
     }
     this._loop();
   }
@@ -147,7 +168,9 @@ class Service extends EventEmitter {
   async _handle(name, args) {
     switch (name) {
       case 'connect_obs': return this._cmdConnectObs(args[0], args[1], args[2]);
+      case 'refresh_state': return this._emitState();
       case 'disconnect_obs':
+        this._obsWanted = false;
         await this.obs.disconnect();
         return this.emitEvent({ t: 'obs_conn', connected: false });
       case 'set_scene': return this.obs.setScene(args[0]);
@@ -187,6 +210,14 @@ class Service extends EventEmitter {
         saveConfig(this.cfg);
         this.alerts.updateSettings(this.cfg.alerts);
         return this.emitEvent({ t: 'task', key: 'save_config', ok: true, message: 'Saved' });
+      case 'reload_config':
+        this.cfg = loadConfig();
+        this.alerts.updateSettings(this.cfg.alerts);
+        this.ai = null;
+        this._aiKey = null;
+        this._aiModel = null;
+        this.ten = null;
+        return this.emitEvent({ t: 'task', key: 'reload_config', ok: true, message: 'Reloaded from disk' });
       case 'shutdown': return this.stop();
       default: return undefined;
     }
@@ -215,6 +246,7 @@ class Service extends EventEmitter {
   async _autoConnect() {
     try {
       const info = await this._connectAnyObs();
+      this._obsWanted = true;
       this.emitEvent({ t: 'obs_conn', connected: true, info });
       this.log(`Connected to OBS ${info.obs_version}`);
       await this._pollObsSources(true);
@@ -222,6 +254,71 @@ class Service extends EventEmitter {
       this.emitEvent({ t: 'obs_conn', connected: false });
       this.log(`OBS auto-connect failed: ${exc.message}`, 'error');
     }
+  }
+
+  /** Fired when the OBS socket drops unexpectedly (e.g. OBS crashed). */
+  _onObsClosed() {
+    this._lastStatus = null;
+    this.emitEvent({ t: 'obs_conn', connected: false });
+    this.log('OBS connection lost — attempting to reconnect', 'error');
+    this._restartObs();
+  }
+
+  /** Locate obs64.exe: the configured path, else auto-detect common installs. */
+  _obsExePath() {
+    const configured = ((this.cfg.obs || {}).exe_path || '').trim();
+    if (configured && fs.existsSync(configured)) return configured;
+    const roots = [process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(Boolean);
+    const candidates = [
+      'C:\\Program Files\\obs-studio\\bin\\64bit\\obs64.exe',
+      'C:\\Program Files (x86)\\obs-studio\\bin\\64bit\\obs64.exe',
+      ...roots.map((root) => path.join(root, 'obs-studio', 'bin', '64bit', 'obs64.exe')),
+      'C:\\obs-studio\\bin\\64bit\\obs64.exe',
+    ];
+    return candidates.find((candidate) => fs.existsSync(candidate)) || null;
+  }
+
+  /** Kill a hung OBS process (if any) and relaunch OBS so the stream recovers. */
+  async _restartObs() {
+    const obsCfg = this.cfg.obs || {};
+    if (obsCfg.auto_restart === false) return;
+    if (this._restartingObs) return;
+    const now = Date.now();
+    if (now - this._lastObsRestart < OBS_RESTART_COOLDOWN_MS) return;
+    this._lastObsRestart = now;
+    this._restartingObs = true;
+    try {
+      const exe = this._obsExePath();
+      if (!exe) {
+        this.log('OBS auto-restart skipped: obs64.exe not found (set the path in Settings)', 'error');
+        return;
+      }
+      this.log('Ending OBS process…');
+      await this._killObs();
+      await sleep(OBS_RESTART_WAIT_MS);
+      this.log(`Relaunching OBS (${exe})…`);
+      spawn(exe, [], { cwd: path.dirname(exe), detached: true, stdio: 'ignore' }).unref();
+    } catch (exc) {
+      this.log(`OBS restart failed: ${exc.message}`, 'error');
+    } finally {
+      this._restartingObs = false;
+    }
+  }
+
+  _killObs() {
+    return new Promise((resolve) => {
+      execFile('taskkill', ['/F', '/IM', 'obs64.exe', '/T'], () => resolve());
+    });
+  }
+
+  /** Re-emit the current state (used when a renderer subscribes after startup). */
+  async _emitState() {
+    this.emitEvent({ t: 'obs_conn', connected: this.obs.connected });
+    if (this.obs.connected) {
+      await this._pollObsStatus();
+      await this._pollObsSources();
+    }
+    if (this.videoId) await this._pollVideo(true);
   }
 
   async _cmdConnectObs(host, port, password) {
@@ -239,6 +336,7 @@ class Service extends EventEmitter {
       }
       this.cfg.obs = { host, port: parseInt(port, 10), password };
       saveConfig(this.cfg);
+      this._obsWanted = true;
       this.emitEvent({ t: 'obs_conn', connected: true, info });
       this.log(`Connected to OBS ${info.obs_version}`);
       await this._pollObsSources(true);
@@ -249,21 +347,33 @@ class Service extends EventEmitter {
   }
 
   async _pollObsStatus() {
-    if (!this.obs.connected) return;
-    let status;
-    try {
-      status = await this.obs.status();
-    } catch (exc) {
-      await this.obs.disconnect();
-      this.log(`OBS connection lost: ${exc.message} — trying candidate hosts`, 'error');
+    // Not connected: try to reconnect while OBS is expected to be available.
+    if (!this.obs.connected) {
+      if (!this._obsWanted) return;
       try {
         const info = await this._connectAnyObs();
         this.emitEvent({ t: 'obs_conn', connected: true, info });
         this.log(`Reconnected to OBS ${info.obs_version}`);
-      } catch (retryExc) {
-        this.emitEvent({ t: 'obs_conn', connected: false });
-        this.log(`OBS reconnect failed: ${retryExc.message}`, 'error');
+        await this._pollObsSources();
+      } catch (_e) {
+        /* still down — retry on the next poll */
       }
+      return;
+    }
+    let status;
+    try {
+      status = await Promise.race([
+        this.obs.status(),
+        new Promise((_resolve, reject) => {
+          setTimeout(() => reject(new Error('timed out')), OBS_STATUS_TIMEOUT_MS).unref();
+        }),
+      ]);
+    } catch (exc) {
+      await this.obs.disconnect();
+      this._lastStatus = null;
+      this.emitEvent({ t: 'obs_conn', connected: false });
+      this.log(`OBS connection lost: ${exc.message}`, 'error');
+      this._restartObs();
       return;
     }
     this._lastStatus = status;

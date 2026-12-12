@@ -19,6 +19,7 @@ const METRICS = [
 ];
 
 let cfg = {};
+let paths = {};
 let catIds = {};
 const metricEls = {};
 const chatRows = {};
@@ -108,22 +109,36 @@ function updateMetrics(data) {
 }
 
 // ------------------------------------------------------------------ forms ---
+const ALERT_KEYS = ['min_bitrate_kbps', 'max_dropped_pct', 'min_viewers', 'max_congestion', 'cooldown_sec'];
+const TEN_DEFAULTS = {
+  server_url: 'http://localhost:8080', graph_name: 'va_openai_azure', channel_name: '',
+  user_uid: 0, bot_uid: 0, timeout: -1, agora_app_id: '', agora_app_certificate: '', token_expire_sec: 3600,
+};
+
 function fillConfig(payload) {
   cfg = payload.config || {};
+  paths = payload.paths || {};
 
   const obs = cfg.obs || {};
   $('set-host').value = obs.host || 'localhost';
   $('set-port').value = obs.port || 4455;
   $('set-pass').value = obs.password || '';
+  $('set-obs-exe_path').value = obs.exe_path || '';
+  $('set-obs-auto_restart').checked = obs.auto_restart !== false;
   $('set-region').value = (cfg.youtube || {}).region_code || 'US';
-  $('set-secret-path').textContent = `OAuth client secrets must live at: ${payload.paths.clientSecret}`;
+  $('set-secret-path').value = paths.clientSecret || '';
+  $('set-config-path').textContent = `Config file: ${paths.config || ''}`;
 
   const al = cfg.alerts || {};
-  for (const key of ['min_bitrate_kbps', 'max_dropped_pct', 'min_viewers', 'max_congestion', 'cooldown_sec']) {
-    $(`al-${key}`).value = al[key] !== undefined ? al[key] : '';
+  for (const key of ALERT_KEYS) {
+    const value = al[key] !== undefined ? al[key] : '';
+    $(`al-${key}`).value = value;
+    $(`set-al-${key}`).value = value;
   }
-  $('al-sound').checked = Boolean(al.sound !== undefined ? al.sound : true);
-  alertSoundOn = $('al-sound').checked;
+  const sound = al.sound !== undefined ? al.sound : true;
+  $('al-sound').checked = Boolean(sound);
+  $('set-al-sound').checked = Boolean(sound);
+  alertSoundOn = Boolean(sound);
 
   const ai = cfg.ai || {};
   $('ai-enabled').checked = Boolean(ai.enabled);
@@ -132,16 +147,80 @@ function fillConfig(payload) {
   $('ai-interval').value = ai.live_interval_sec || 180;
   $('ai-post').checked = Boolean(ai.post_to_chat !== undefined ? ai.post_to_chat : true);
   $('ai-auto').checked = Boolean(ai.auto_report !== undefined ? ai.auto_report : true);
+  $('set-ai-enabled').checked = $('ai-enabled').checked;
+  $('set-ai-key').value = $('ai-key').value;
+  $('set-ai-model').value = $('ai-model').value;
+  $('set-ai-interval').value = $('ai-interval').value;
+  $('set-ai-post').checked = $('ai-post').checked;
+  $('set-ai-auto').checked = $('ai-auto').checked;
 
   const ten = cfg.ten || {};
-  const tenDefaults = {
-    server_url: 'http://localhost:8080', graph_name: 'va_openai_azure', channel_name: '',
-    user_uid: 0, bot_uid: 0, timeout: -1, agora_app_id: '', agora_app_certificate: '', token_expire_sec: 3600,
-  };
-  for (const [key, def] of Object.entries(tenDefaults)) {
+  for (const [key, def] of Object.entries(TEN_DEFAULTS)) {
     const value = ten[key] !== undefined ? ten[key] : def;
     $(`ten-${key}`).value = value;
+    $(`set-ten-${key}`).value = value;
   }
+
+  const app = cfg.app || {};
+  $('set-app-auto_connect').checked = app.auto_connect !== false;
+  $('set-app-auto_start_ai').checked = Boolean(app.auto_start_ai);
+}
+
+/** Build the full config object from the Settings page fields. */
+function collectSettings() {
+  const num = (id, cast, def) => {
+    const v = cast($(id).value);
+    return Number.isFinite(v) ? v : def;
+  };
+  const next = {
+    obs: {
+      host: $('set-host').value.trim() || 'localhost',
+      port: num('set-port', parseInt, 4455),
+      password: $('set-pass').value,
+      exe_path: $('set-obs-exe_path').value.trim(),
+      auto_restart: $('set-obs-auto_restart').checked,
+    },
+    youtube: { ...(cfg.youtube || {}), region_code: $('set-region').value.trim() || 'US' },
+    ai: {
+      ...(cfg.ai || {}),
+      enabled: $('set-ai-enabled').checked,
+      api_key: $('set-ai-key').value.trim(),
+      model: $('set-ai-model').value.trim() || 'gemini-3.8-flash',
+      live_interval_sec: num('set-ai-interval', parseInt, 180),
+      post_to_chat: $('set-ai-post').checked,
+      auto_report: $('set-ai-auto').checked,
+    },
+    alerts: {
+      ...(cfg.alerts || {}),
+      min_bitrate_kbps: num('set-al-min_bitrate_kbps', parseFloat, 2500),
+      max_dropped_pct: num('set-al-max_dropped_pct', parseFloat, 2),
+      min_viewers: num('set-al-min_viewers', parseInt, 0),
+      max_congestion: num('set-al-max_congestion', parseFloat, 0.05),
+      cooldown_sec: num('set-al-cooldown_sec', parseFloat, 60),
+      sound: $('set-al-sound').checked,
+    },
+    ten: {
+      ...(cfg.ten || {}),
+      server_url: $('set-ten-server_url').value.trim() || 'http://localhost:8080',
+      graph_name: $('set-ten-graph_name').value.trim(),
+      channel_name: $('set-ten-channel_name').value.trim(),
+      user_uid: num('set-ten-user_uid', parseInt, 0),
+      bot_uid: num('set-ten-bot_uid', parseInt, 0),
+      timeout: num('set-ten-timeout', parseInt, -1),
+      agora_app_id: $('set-ten-agora_app_id').value.trim(),
+      agora_app_certificate: $('set-ten-agora_app_certificate').value.trim(),
+      token_expire_sec: num('set-ten-token_expire_sec', parseInt, 3600),
+    },
+    app: {
+      ...(cfg.app || {}),
+      auto_connect: $('set-app-auto_connect').checked,
+      auto_start_ai: $('set-app-auto_start_ai').checked,
+    },
+  };
+  cfg = next;
+  $('al-sound').checked = next.alerts.sound;
+  alertSoundOn = next.alerts.sound;
+  return next;
 }
 
 function initForms() {
@@ -249,16 +328,21 @@ function initForms() {
     }
     send('connect_obs', $('set-host').value, port, $('set-pass').value);
   });
+  $('set-disconnect').addEventListener('click', () => send('disconnect_obs'));
+  $('set-open-data').addEventListener('click', () => window.cutupe.openDataDir());
+  $('set-open-dir').addEventListener('click', () => window.cutupe.openDataDir());
+  $('set-open-config').addEventListener('click', () => window.cutupe.openConfig());
   $('set-save').addEventListener('click', () => {
-    if (!cfg.obs) cfg.obs = {};
-    if (!cfg.youtube) cfg.youtube = {};
-    cfg.obs = {
-      host: $('set-host').value,
-      port: parseInt($('set-port').value, 10) || 4455,
-      password: $('set-pass').value,
-    };
-    cfg.youtube.region_code = $('set-region').value || 'US';
-    send('save_config', cfg);
+    send('save_config', collectSettings());
+    setStatus('Settings saved');
+  });
+  $('set-reload').addEventListener('click', async () => {
+    fillConfig({ config: await window.cutupe.reloadConfig(), paths });
+    setStatus('Reloaded from disk');
+  });
+  $('set-reset').addEventListener('click', async () => {
+    fillConfig({ config: await window.cutupe.resetConfig(), paths });
+    setStatus('Reset to defaults');
   });
 }
 
@@ -437,6 +521,8 @@ async function boot() {
   buildMetrics();
   initForms();
 
+  window.cutupe.onEvent(handleEvent);
+
   if (window.cutupe.getConfig) {
     try {
       fillConfig(await window.cutupe.getConfig());
@@ -445,7 +531,8 @@ async function boot() {
     }
   }
 
-  window.cutupe.onEvent(handleEvent);
+  // Re-sync state that may have been emitted before this window subscribed.
+  send('refresh_state');
 }
 
 window.addEventListener('DOMContentLoaded', boot);

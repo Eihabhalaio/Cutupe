@@ -18,6 +18,8 @@ const DEFAULTS = {
     host: 'localhost',
     port: 4455,
     password: '',
+    exe_path: '',
+    auto_restart: true,
   },
   youtube: {
     client_secret: CLIENT_SECRET_PATH,
@@ -54,6 +56,10 @@ const DEFAULTS = {
     agora_app_id: '',
     agora_app_certificate: '',
     token_expire_sec: 3600,
+  },
+  app: {
+    auto_connect: true,
+    auto_start_ai: false,
   },
 };
 

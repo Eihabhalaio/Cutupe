@@ -10,10 +10,11 @@
  */
 
 const path = require('path');
+const fs = require('fs');
 const { app, BrowserWindow, ipcMain, shell } = require('electron');
 
 const Service = require('./src/service');
-const { CLIENT_SECRET_PATH } = require('./src/config');
+const { CLIENT_SECRET_PATH, CONFIG_PATH, DATA_DIR, DEFAULTS, loadConfig, saveConfig } = require('./src/config');
 
 let win = null;
 let service = null;
@@ -53,9 +54,29 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle('get-config', () => ({
-    config: service ? service.cfg : {},
-    paths: { clientSecret: CLIENT_SECRET_PATH },
+    config: service ? service.cfg : loadConfig(),
+    paths: { clientSecret: CLIENT_SECRET_PATH, config: CONFIG_PATH, dataDir: DATA_DIR },
   }));
+
+  ipcMain.handle('open-config', async () => {
+    if (!fs.existsSync(CONFIG_PATH)) saveConfig(service ? service.cfg : loadConfig());
+    return shell.openPath(CONFIG_PATH);
+  });
+
+  ipcMain.handle('open-data-dir', () => shell.openPath(DATA_DIR));
+
+  ipcMain.handle('reload-config', () => {
+    const cfg = loadConfig();
+    if (service) service.handle('reload_config');
+    return cfg;
+  });
+
+  ipcMain.handle('reset-config', () => {
+    const cfg = JSON.parse(JSON.stringify(DEFAULTS));
+    saveConfig(cfg);
+    if (service) service.handle('reload_config');
+    return cfg;
+  });
 
   createWindow();
 

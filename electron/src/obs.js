@@ -2,6 +2,8 @@
 
 /** OBS WebSocket (v5) controller built on obs-websocket-js. */
 
+const { EventEmitter } = require('events');
+
 const { OBSWebSocket } = require('obs-websocket-js');
 
 class ObsError extends Error {}
@@ -11,9 +13,11 @@ function num(value, fallback = 0) {
   return Number.isFinite(n) ? n : fallback;
 }
 
-class ObsController {
+class ObsController extends EventEmitter {
   constructor() {
+    super();
     this.client = null;
+    this._closing = false;
     this._lastBytes = null;
     this._lastBytesTs = null;
     this.bitrateKbps = 0.0;
@@ -27,9 +31,12 @@ class ObsController {
     const client = new OBSWebSocket();
     await client.connect(`ws://${host}:${port}`, password || undefined);
     this.client = client;
-    // Drop our reference if the socket closes so the poller can reconnect.
+    // Drop our reference if the socket closes (OBS quit/crashed) so the poller
+    // can reconnect; notify listeners unless this was an intentional disconnect.
     client.on('ConnectionClosed', () => {
-      if (this.client === client) this.client = null;
+      if (this.client !== client) return;
+      this.client = null;
+      if (!this._closing) this.emit('closed');
     });
     const version = await client.call('GetVersion');
     return {
@@ -39,12 +46,14 @@ class ObsController {
   }
 
   async disconnect() {
+    this._closing = true;
     try {
       if (this.client) await this.client.disconnect();
     } catch (_e) {
       /* ignore */
     }
     this.client = null;
+    this._closing = false;
     this._lastBytes = null;
     this._lastBytesTs = null;
   }

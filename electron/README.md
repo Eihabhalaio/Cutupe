@@ -78,6 +78,25 @@ Run a local [TEN Agent](https://github.com/TEN-framework/ten-framework) server
 **TEN** tab, then **Apply settings** → **Start agent**. Minting RTC tokens needs
 the optional `agora-token` package (`npm install agora-token`).
 
+### 5. Settings tab
+
+The **Settings** tab is the single place to configure everything:
+
+- **OBS WebSocket connection** — host(s), port, password, plus Connect / Disconnect.
+  If OBS crashes or freezes, Cutupe force-ends `obs64.exe` and relaunches OBS
+  automatically (toggle **Kill + relaunch OBS**; the exe is auto-detected or set
+  it with the **obs64.exe path** field).
+- **YouTube** — region code, client-secrets path, Authenticate, open data folder.
+- **AI Coach** — enable, Gemini API key, model, live interval, chat/auto-report toggles.
+- **Alerts** — bitrate / dropped / viewers / congestion thresholds, cooldown, sound.
+- **TEN Agent** — server URL, graph, channel, UIDs, Agora App ID + Certificate.
+- **App preferences** — auto-connect to OBS on startup, auto-start AI coaching on launch.
+- **Configuration** — save all settings, open the config file, open the data folder,
+  reload from disk, or reset to defaults.
+
+Config is stored as JSON at `electron/data/config.json`. The same fields are also
+editable on their dedicated tabs; **Save all settings** writes the whole config.
+
 ## Notes
 
 - `data/` holds secrets and is git-ignored — never commit it.
