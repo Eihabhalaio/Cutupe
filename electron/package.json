@@ -15,6 +15,6 @@
     "agora-token": "^2.0.4"
   },
   "devDependencies": {
-    "electron": "^31.3.0"
+    "electron": "^42.11.16"
   }
 }
